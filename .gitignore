@@ -1,0 +1,9 @@
+.DS_Store
+._*
+node_modules/
+.wrangler/
+.dev.vars
+*.log
+koreader-plugin/kindledesk.koplugin/settings/
+kindledesk_cache.json
+kindledesk.lua

@@ -1,0 +1,27 @@
+name = "kindle-desk-worker"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Update these to your own timezone and city coordinates for Open-Meteo weather
+TIMEZONE = "Europe/Berlin"
+CITY_NAME = "Berlin"
+LATITUDE = "52.5200"
+LONGITUDE = "13.4050"
+LOOKAHEAD_DAYS = "35"
+
+# Syncs cover 05:00 & 12:30 CET/CEST (adjust UTC cron hours for your timezone if needed)
+[triggers]
+crons = ["0 3,4 * * *", "30 10,11 * * *"]
+
+[[kv_namespaces]]
+binding = "DASHBOARD_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+# Configure secrets via `npx wrangler secret put <NAME>`:
+# - API_TOKEN              : Random shared secret sent by the Kindle plugin (?token=...)
+# - PERSONAL_ICS_URL       : (Optional) Secret iCal URL from Google Calendar
+# - FAMILY_ICS_URL         : (Optional) iCal URL for Family Calendar (or Apps Script web app URL)
+# - WORK_ICS_URL           : (Optional) Private iCal URL for Work Calendar (Outlook / Google)
+# - TICKTICK_CLIENT_ID     : (Optional) Client ID from developer.ticktick.com
+# - TICKTICK_CLIENT_SECRET : (Optional) Client Secret from developer.ticktick.com
