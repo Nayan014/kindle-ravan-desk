@@ -57,8 +57,8 @@ When your Kindle enters Screensaver / Sleep mode, it displays:
 Not a developer? No problem. You can copy this repository link and let **Claude**, **ChatGPT**, or **Gemini** guide you step-by-step from start to finish:
 
 ```text
-I want to set up Kindle Desk on my Kindle using this GitHub repo:
-<PASTE THIS GITHUB REPO URL HERE>
+I want to set up Kindle Ravan Desk on my Kindle using this GitHub repo:
+https://github.com/Nayan014/kindle-ravan-desk
 
 Please read README.md and SETUP_GUIDE.md from this repo and guide me step-by-step in simple, non-technical language.
 Ask me one step at a time (Kindle prep, Cloudflare Worker, Google/Work Calendar, TickTick Tasks & Habits, and copying files via USB) and wait for me to confirm before moving to the next step.

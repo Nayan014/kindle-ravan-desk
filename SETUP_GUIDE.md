@@ -34,7 +34,7 @@ This guide walks you through **every single step** — even if you have never de
 Open Terminal (Mac/Linux) or PowerShell (Windows):
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/kindle-ravan-desk.git
+git clone https://github.com/Nayan014/kindle-ravan-desk.git
 cd kindle-ravan-desk/cloudflare-worker
 npm install
 ```
