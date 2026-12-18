@@ -2785,11 +2785,37 @@ function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr,
         local ev = item.ev
         local icon_file = sourceMeta(ev.source)
         local is_work = (ev.source == "WORK")
-        local bdr = is_work and Size.border.default or Size.border.thin
+        local is_now_ev = (type(now_min) == "number") and (orig.s_min < (now_min + 60)) and (orig.real_e > now_min)
+        local card_bg = is_now_ev and Blitbuffer.COLOR_BLACK or (is_work and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE)
+        local card_fg = is_now_ev and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_BLACK
+        local bdr = (is_work or is_now_ev) and Size.border.default or Size.border.thin
         local time_lbl = (ev.startTime or "") .. "-" .. (ev.endTime or "")
         local pad_l, pad_r = 5, 4
         local inner_card_w = math.max(30, sub_w - bdr * 2 - pad_l - pad_r)
-        local text_w = math.max(24, inner_card_w - 17)
+
+        local right_badge = is_now_ev and FrameContainer:new{
+            bordersize = 0,
+            radius = 3,
+            background = Blitbuffer.COLOR_WHITE,
+            padding_left = 5,
+            padding_right = 5,
+            padding_top = 1,
+            padding_bottom = 1,
+            TextWidget:new{
+                text = "NOW",
+                face = Font:getFace("smallinfofont", 10),
+                bold = true,
+                fgcolor = Blitbuffer.COLOR_BLACK,
+                bgcolor = Blitbuffer.COLOR_WHITE,
+            },
+        } or ImageWidget:new{
+            file = ICON_DIR .. icon_file,
+            width = 12,
+            height = 12,
+            alpha = true,
+        }
+        local right_w = right_badge:getSize().w
+        local text_w = math.max(24, inner_card_w - right_w - 5)
 
         local two_line_inner = VerticalGroup:new{
             align = "left",
@@ -2797,11 +2823,15 @@ function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr,
                 text = ev.title or "(No title)",
                 face = Font:getFace("cfont", 13),
                 bold = true,
+                fgcolor = card_fg,
+                bgcolor = card_bg,
                 max_width = text_w,
             },
             TextWidget:new{
                 text = time_lbl,
                 face = Font:getFace("smallinfofont", 11),
+                fgcolor = card_fg,
+                bgcolor = card_bg,
                 max_width = text_w,
             },
         }
@@ -2810,19 +2840,16 @@ function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr,
             text = (ev.startTime or "") .. " " .. (ev.title or ""),
             face = Font:getFace("cfont", 12),
             bold = true,
+            fgcolor = card_fg,
+            bgcolor = card_bg,
             max_width = text_w,
         }
 
         local row_group = HorizontalGroup:new{
             align = "center",
             card_inner,
-            HorizontalSpan:new{ width = math.max(2, inner_card_w - card_inner:getSize().w - 13) },
-            ImageWidget:new{
-                file = ICON_DIR .. icon_file,
-                width = 12,
-                height = 12,
-                alpha = true,
-            },
+            HorizontalSpan:new{ width = math.max(2, inner_card_w - card_inner:getSize().w - right_w) },
+            right_badge,
         }
 
         table.insert(canvas_items, TouchBox:new{
@@ -2836,7 +2863,7 @@ function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr,
                 height = box_h,
                 bordersize = bdr,
                 radius = 5,
-                background = is_work and Blitbuffer.COLOR_GRAY_E or Blitbuffer.COLOR_WHITE,
+                background = card_bg,
                 padding_left = pad_l,
                 padding_right = pad_r,
                 padding_top = use_two_line and 3 or 2,
