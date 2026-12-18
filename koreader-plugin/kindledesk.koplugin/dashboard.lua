@@ -12,6 +12,8 @@ local ImageWidget = require("ui/widget/imagewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local LineWidget = require("ui/widget/linewidget")
+local ok_net, NetworkMgr = pcall(require, "ui/network/manager")
+if not ok_net then NetworkMgr = nil end
 local OverlapGroup = require("ui/widget/overlapgroup")
 local Size = require("ui/size")
 local TextBoxWidget = require("ui/widget/textboxwidget")
@@ -1390,6 +1392,295 @@ function HabitDetailModal:onTapClose(arg, ges)
     return false
 end
 
+-- Top Quick-Settings Panel (Brightness, Wi-Fi / Flight Mode, Screen Refresh, Kindle Settings)
+local QuickPanelModal = InputContainer:extend{
+    name = "kindledesk_quick_panel",
+}
+
+local function readKindleWifiState()
+    local is_online = false
+    local wifi_on = true
+    if NetworkMgr then
+        local ok_o, o = pcall(function() return NetworkMgr:isOnline() end)
+        if ok_o then is_online = (o == true) end
+        if NetworkMgr.isWifiOn then
+            local ok_w, w = pcall(function() return NetworkMgr:isWifiOn() end)
+            if ok_w then wifi_on = (w == true) end
+        end
+    end
+    if Device:isKindle() then
+        local ok_p, f = pcall(io.popen, "lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null")
+        if ok_p and f then
+            local out = f:read("*a") or ""
+            f:close()
+            local val = out:match("(%d+)")
+            if val ~= nil then
+                wifi_on = (val == "1")
+            end
+        end
+    end
+    return is_online, wifi_on
+end
+
+function QuickPanelModal:init()
+    self._scr_w = Screen:getWidth()
+    self._scr_h = Screen:getHeight()
+    self.wifi_busy = false
+    self.ges_events = {
+        TapClose = {
+            GestureRange:new{
+                ges = "tap",
+                range = Geom:new{ x = 0, y = 0, w = self._scr_w, h = self._scr_h },
+            },
+        },
+        SwipeUpClose = {
+            GestureRange:new{
+                ges = "swipe",
+                range = Geom:new{ x = 0, y = 0, w = self._scr_w, h = self._scr_h },
+            },
+        },
+    }
+    if Device:hasKeys() then
+        self.key_events.Close = { { Device.input.group.Back } }
+    end
+    self:buildUI()
+end
+
+function QuickPanelModal:buildUI()
+    local w = math.min(580, self._scr_w - 24)
+    local pad = 16
+    local inner_w = w - pad * 2 - Size.border.thick * 2
+    local is_online, wifi_on = readKindleWifiState()
+
+    local close_btn = makeChipButton("Close", 12, 4, 12, true, true, function()
+        self:onClose()
+    end, true)
+
+    local hdr_lbl = TextWidget:new{
+        text = "Quick Panel & Settings",
+        face = Font:getFace("cfont", 17),
+        bold = true,
+    }
+    local hdr_gap = math.max(8, inner_w - hdr_lbl:getSize().w - close_btn:getSize().w)
+
+    -- Row 1: Wi-Fi / Flight Mode
+    local net_status
+    if self.wifi_busy then
+        net_status = "Wi-Fi: Connecting..."
+    elseif not wifi_on then
+        net_status = "Flight Mode: ON (Wi-Fi Off)"
+    elseif is_online then
+        net_status = "Wi-Fi: Connected"
+    else
+        net_status = "Wi-Fi: On (Waiting for network)"
+    end
+
+    local wifi_on_btn = makeChipButton(
+        self.wifi_busy and "Connecting..." or (is_online and "Wi-Fi Ready" or "Enable Wi-Fi"),
+        10, 5, 12, true,
+        not self.wifi_busy and not is_online,
+        function()
+            self.wifi_busy = true
+            self:buildUI()
+            UIManager:setDirty(self, function() return "ui", self.card.dimen end)
+            UIManager:forceRePaint()
+            UIManager:scheduleIn(0.05, function()
+                if Device:isKindle() then
+                    pcall(os.execute, "lipc-set-prop com.lab126.cmd wirelessEnable 1 >/dev/null 2>&1")
+                end
+                if NetworkMgr and NetworkMgr.turnOnWifi then
+                    pcall(function() NetworkMgr:turnOnWifi() end)
+                end
+                UIManager:scheduleIn(2.5, function()
+                    self.wifi_busy = false
+                    if UIManager:isWidgetShown(self) then
+                        self:buildUI()
+                        UIManager:setDirty(self, function() return "ui", self.card.dimen end)
+                    end
+                end)
+            end)
+        end,
+        is_online
+    )
+
+    local flight_btn = makeChipButton(
+        "Flight Mode",
+        10, 5, 12, false,
+        not self.wifi_busy and wifi_on,
+        function()
+            if Device:isKindle() then
+                pcall(os.execute, "lipc-set-prop com.lab126.cmd wirelessEnable 0 >/dev/null 2>&1")
+            elseif NetworkMgr and NetworkMgr.turnOffWifi then
+                pcall(function() NetworkMgr:turnOffWifi() end)
+            end
+            UIManager:scheduleIn(0.4, function()
+                if UIManager:isWidgetShown(self) then
+                    self:buildUI()
+                    UIManager:setDirty(self, function() return "ui", self.card.dimen end)
+                end
+            end)
+        end,
+        not wifi_on
+    )
+
+    local net_btns = HorizontalGroup:new{
+        align = "center",
+        wifi_on_btn,
+        HorizontalSpan:new{ width = 6 },
+        flight_btn,
+    }
+    local net_txt_w = TextWidget:new{
+        text = net_status,
+        face = Font:getFace("smallinfofont", 12),
+        bold = true,
+        max_width = math.max(100, inner_w - net_btns:getSize().w - 10),
+    }
+    local net_gap = math.max(6, inner_w - net_txt_w:getSize().w - net_btns:getSize().w)
+
+    local items = {
+        align = "left",
+        HorizontalGroup:new{
+            align = "center",
+            hdr_lbl,
+            HorizontalSpan:new{ width = hdr_gap },
+            close_btn,
+        },
+        vspace(8),
+        LineWidget:new{
+            dimen = Geom:new{ w = inner_w, h = Size.line.thin },
+            background = Blitbuffer.COLOR_GRAY,
+        },
+        vspace(10),
+        HorizontalGroup:new{
+            align = "center",
+            net_txt_w,
+            HorizontalSpan:new{ width = net_gap },
+            net_btns,
+        },
+    }
+
+    -- Row 2: Brightness / Frontlight
+    if Device:hasFrontlight() then
+        local pd = Device:getPowerDevice()
+        local fl_min = (pd and tonumber(pd.fl_min)) or 0
+        local fl_max = (pd and tonumber(pd.fl_max)) or 24
+        local cur_fl = (pd and pd.frontlightIntensity and tonumber(pd:frontlightIntensity())) or 0
+        local function setFl(next_v)
+            if not pd or not pd.setIntensity then return end
+            local clamped = math.max(fl_min, math.min(fl_max, math.floor(next_v)))
+            pcall(function() pd:setIntensity(clamped) end)
+            self:buildUI()
+            UIManager:setDirty(self, function() return "ui", self.card.dimen end)
+        end
+
+        local fl_lbl = TextWidget:new{
+            text = string.format("Brightness: %d / %d", cur_fl, fl_max),
+            face = Font:getFace("smallinfofont", 12),
+            bold = true,
+        }
+        local fl_btns = HorizontalGroup:new{
+            align = "center",
+            makeChipButton("Off", 8, 5, 12, false, cur_fl > fl_min, function() setFl(fl_min) end),
+            HorizontalSpan:new{ width = 5 },
+            makeChipButton("-3", 8, 5, 12, false, cur_fl > fl_min, function() setFl(cur_fl - 3) end),
+            HorizontalSpan:new{ width = 5 },
+            makeChipButton("-1", 8, 5, 12, false, cur_fl > fl_min, function() setFl(cur_fl - 1) end),
+            HorizontalSpan:new{ width = 5 },
+            makeChipButton("+1", 8, 5, 12, false, cur_fl < fl_max, function() setFl(cur_fl + 1) end),
+            HorizontalSpan:new{ width = 5 },
+            makeChipButton("+3", 8, 5, 12, false, cur_fl < fl_max, function() setFl(cur_fl + 3) end),
+            HorizontalSpan:new{ width = 5 },
+            makeChipButton("Max", 8, 5, 12, false, cur_fl < fl_max, function() setFl(fl_max) end),
+        }
+        local fl_gap = math.max(6, inner_w - fl_lbl:getSize().w - fl_btns:getSize().w)
+        table.insert(items, vspace(10))
+        table.insert(items, HorizontalGroup:new{
+            align = "center",
+            fl_lbl,
+            HorizontalSpan:new{ width = fl_gap },
+            fl_btns,
+        })
+    end
+
+    -- Row 3: Quick Actions (Sync, Screen Refresh, Rotate, Native Kindle Settings)
+    local act_row = { align = "center" }
+    local gap = 8
+    local btn_w4 = math.floor((inner_w - gap * 3) / 4)
+    local btn_w4_r = inner_w - gap * 3 - btn_w4 * 3
+
+    table.insert(act_row, makeModalButton("Sync Now", btn_w4, true, true, function()
+        self:onClose()
+        if self.onRefreshNow then self.onRefreshNow() end
+    end))
+    table.insert(act_row, HorizontalSpan:new{ width = gap })
+    table.insert(act_row, makeModalButton("Screen Flash", btn_w4, false, true, function()
+        self:onClose()
+        if self.onScreenRefresh then self.onScreenRefresh() end
+    end))
+    table.insert(act_row, HorizontalSpan:new{ width = gap })
+    table.insert(act_row, makeModalButton("Rotate", btn_w4, false, true, function()
+        self:onClose()
+        if self.onRotate then self.onRotate() end
+    end))
+    table.insert(act_row, HorizontalSpan:new{ width = gap })
+    table.insert(act_row, makeModalButton("All Settings", btn_w4_r, false, true, function()
+        self:onClose()
+        if self.onOpenKindleSettings then self.onOpenKindleSettings() end
+    end))
+
+    table.insert(items, vspace(12))
+    table.insert(items, LineWidget:new{
+        dimen = Geom:new{ w = inner_w, h = Size.line.thin },
+        background = Blitbuffer.COLOR_GRAY,
+    })
+    table.insert(items, vspace(12))
+    table.insert(items, HorizontalGroup:new(act_row))
+
+    self.card = FrameContainer:new{
+        width = w,
+        bordersize = Size.border.thick,
+        radius = Size.radius.window,
+        padding = pad,
+        background = Blitbuffer.COLOR_WHITE,
+        VerticalGroup:new(items),
+    }
+    self.card.overlap_offset = { math.floor((self._scr_w - w) / 2), 8 }
+    self[1] = OverlapGroup:new{
+        dimen = Geom:new{ w = self._scr_w, h = self._scr_h },
+        self.card,
+    }
+end
+
+function QuickPanelModal:onShow()
+    UIManager:setDirty(self, function() return "ui", self.card.dimen end)
+    return true
+end
+
+function QuickPanelModal:onCloseWidget()
+    UIManager:setDirty("all", function() return "ui", self.card.dimen end)
+end
+
+function QuickPanelModal:onClose()
+    UIManager:close(self)
+    return true
+end
+
+function QuickPanelModal:onSwipeUpClose(arg, ges)
+    if ges and ges.direction == "north" then
+        self:onClose()
+        return true
+    end
+    return false
+end
+
+function QuickPanelModal:onTapClose(arg, ges)
+    if self.card and self.card.dimen and ges.pos:notIntersectWith(self.card.dimen) then
+        self:onClose()
+        return true
+    end
+    return false
+end
+
 -- Main Calendar Dashboard
 local DashboardWidget = InputContainer:extend{
     name = "kindledesk_dashboard",
@@ -1439,12 +1730,54 @@ function DashboardWidget:init()
     self.width = Screen:getWidth()
     self.height = Screen:getHeight()
     self._by_date = nil
+    self._last_sync_ymd = os.date("%Y-%m-%d")
+    self._did_open_refresh = false
+
+    self.ges_events = {
+        TopPanelSwipe = {
+            GestureRange:new{
+                ges = "swipe",
+                range = function()
+                    return Geom:new{ x = 0, y = 0, w = self.width, h = 110 }
+                end,
+            },
+        },
+    }
 
     if Device:hasKeys() then
         self.key_events.Close = { { Device.input.group.Back } }
     end
 
     self:rebuildUI()
+end
+
+function DashboardWidget:onTopPanelSwipe(arg, ges)
+    if self.is_locked then return false end
+    if ges and ges.direction == "south" then
+        self:openQuickPanel()
+        return true
+    end
+    return false
+end
+
+function DashboardWidget:openQuickPanel()
+    UIManager:show(QuickPanelModal:new{
+        onRefreshNow = function()
+            self:triggerManualRefresh()
+        end,
+        onScreenRefresh = function()
+            UIManager:setDirty(self, "full")
+        end,
+        onRotate = function()
+            self:toggleRotation()
+        end,
+        onOpenKindleSettings = function()
+            if Device:isKindle() then
+                pcall(os.execute, "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.settings >/dev/null 2>&1 &")
+            end
+            self:onClose()
+        end,
+    })
 end
 
 function DashboardWidget:onShow()
@@ -1455,6 +1788,14 @@ function DashboardWidget:onShow()
         G_reader_settings:saveSetting("screensaver_show_message", false)
     end
     UIManager:setDirty(self, "full")
+    if not self._did_open_refresh then
+        self._did_open_refresh = true
+        UIManager:scheduleIn(0.3, function()
+            if UIManager:isWidgetShown(self) and not self.is_locked and not self.is_closing then
+                self:triggerManualRefresh()
+            end
+        end)
+    end
     return true
 end
 
@@ -1499,6 +1840,17 @@ function DashboardWidget:onResume()
     self.height = Screen:getHeight()
     self:rebuildUI()
     UIManager:setDirty(self, "full")
+
+    local today_str = os.date("%Y-%m-%d")
+    local synced_ms = (type(self.data) == "table" and tonumber(self.data.syncedAtMs)) or 0
+    local age_sec = os.time() - math.floor(synced_ms / 1000)
+    if (self._last_sync_ymd and self._last_sync_ymd ~= today_str) or age_sec > 1800 or age_sec < 0 then
+        UIManager:scheduleIn(0.8, function()
+            if UIManager:isWidgetShown(self) and not self.is_locked and not self.is_closing then
+                self:triggerManualRefresh()
+            end
+        end)
+    end
     return false
 end
 
@@ -1838,6 +2190,7 @@ function DashboardWidget:triggerManualRefresh()
                 self.data = data
                 self._by_date = nil
                 self._qmap = nil
+                self._last_sync_ymd = os.date("%Y-%m-%d")
                 self.last_error = nil
             else
                 self.last_error = err or "Sync failed"
@@ -1852,6 +2205,9 @@ function DashboardWidget:updateData(data, err)
     self.data = data or self.data
     self._by_date = nil
     self._qmap = nil
+    if data then
+        self._last_sync_ymd = os.date("%Y-%m-%d")
+    end
     self.last_error = err
     self:rebuildUI()
     UIManager:setDirty(self, "flashui")
@@ -1883,16 +2239,18 @@ function DashboardWidget:getWeatherLine()
         local min_c = type(w.minC) == "number" and w.minC or w.tempC
         local max_c = type(w.maxC) == "number" and w.maxC or w.tempC
         local line = string.format("%s %.0f°C %s (%.0f°/%.0f°)", city, w.tempC, cond, min_c, max_c)
-        if type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "" then
+        if self.last_error then
+            line = line .. "  |  " .. tostring(self.last_error)
+        elseif type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "" then
             line = line .. "  |  Synced " .. d.syncedAtLabel
         end
         return line
     end
-    if type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "" then
-        return "Weather unavailable  |  Synced " .. d.syncedAtLabel
-    end
     if self.last_error then
         return "Sync error: " .. tostring(self.last_error)
+    end
+    if type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "" then
+        return "Weather unavailable  |  Synced " .. d.syncedAtLabel
     end
     return "Tap Refresh to sync calendars & weather"
 end
@@ -1984,15 +2342,19 @@ function DashboardWidget:buildTopBar(pad)
     end
 
     local bat = getBatteryText()
-    local rot_btn = makeChipButton(self:isLandscape() and "Port" or "Land", 10, 4, 13, false, true, function()
+    local panel_btn = makeChipButton("Panel", 8, 4, 13, false, true, function()
+        self:openQuickPanel()
+    end)
+    panel_btn.revert_flash = true
+    local rot_btn = makeChipButton(self:isLandscape() and "Port" or "Land", 9, 4, 13, false, true, function()
         self:toggleRotation()
     end)
-    local refresh_btn = makeChipButton(self.is_syncing and "Syncing..." or "Refresh", 10, 4, 13, self.is_syncing, not self.is_syncing, function()
+    local refresh_btn = makeChipButton(self.is_syncing and "Syncing..." or "Refresh", 9, 4, 13, self.is_syncing, not self.is_syncing, function()
         self:triggerManualRefresh()
     end, self.is_syncing)
     local close_btn = makeChipButton(
         self.is_closing and "Closing..." or "X",
-        self.is_closing and 10 or 20,
+        self.is_closing and 10 or 18,
         4,
         13,
         true,
@@ -2007,6 +2369,8 @@ function DashboardWidget:buildTopBar(pad)
             face = Font:getFace("smallinfofont", 13),
         },
         HorizontalSpan:new{ width = 6 },
+        panel_btn,
+        HorizontalSpan:new{ width = 5 },
         rot_btn,
         HorizontalSpan:new{ width = 5 },
         refresh_btn,

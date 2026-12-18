@@ -108,18 +108,19 @@ local function runWithWifi(settings, worker_fn, callback)
         return
     end
     local api_token = settings:readSetting("api_token") or ""
-    local auto_wifi = settings:readSetting("auto_manage_wifi")
-    if auto_wifi == nil then auto_wifi = true end
     local was_online = NetworkMgr:isOnline()
+    local finished = false
+
+    local function finish(data, err)
+        if finished then return end
+        finished = true
+        callback(data, err)
+    end
 
     local function exec()
+        if finished then return end
         local data, err = worker_fn(worker_url, api_token)
-        if auto_wifi and not was_online and NetworkMgr.turnOffWifi then
-            UIManager:scheduleIn(1, function()
-                pcall(function() NetworkMgr:turnOffWifi() end)
-            end)
-        end
-        callback(data, err)
+        finish(data, err)
     end
 
     if was_online then
@@ -127,24 +128,39 @@ local function runWithWifi(settings, worker_fn, callback)
         return
     end
 
-    if auto_wifi and NetworkMgr.turnOnWifiAndWaitForConnection then
-        logger.info("KindleDesk: turning Wi-Fi on and waiting for connection")
-        pcall(function()
+    -- Never toggle Flight Mode (turnOffWifi) off after syncing; only try waking Wi-Fi if offline
+    if NetworkMgr.turnOnWifiAndWaitForConnection then
+        logger.info("KindleDesk: waking Wi-Fi for sync")
+        local timeout_cb
+        timeout_cb = function()
+            if not finished then
+                logger.warn("KindleDesk: Wi-Fi connect timed out")
+                finish(nil, "Wi-Fi offline (tap Panel)")
+            end
+        end
+        UIManager:scheduleIn(12, timeout_cb)
+        local ok_call = pcall(function()
             NetworkMgr:turnOnWifiAndWaitForConnection(function()
+                UIManager:unschedule(timeout_cb)
                 UIManager:nextTick(exec)
             end)
         end)
-    elseif auto_wifi and NetworkMgr.turnOnWifi then
+        if not ok_call then
+            UIManager:unschedule(timeout_cb)
+            finish(nil, "Wi-Fi offline (tap Panel)")
+        end
+    elseif NetworkMgr.turnOnWifi then
         logger.info("KindleDesk: turning Wi-Fi on for sync")
-        pcall(function()
+        local ok_call = pcall(function()
             NetworkMgr:turnOnWifi(function()
                 UIManager:scheduleIn(2, exec)
             end)
         end)
-    elseif NetworkMgr.willRerunWhenOnline then
-        NetworkMgr:willRerunWhenOnline(exec)
+        if not ok_call then
+            finish(nil, "Wi-Fi offline (tap Panel)")
+        end
     else
-        callback(nil, "Wi-Fi is offline")
+        finish(nil, "Wi-Fi offline (tap Panel)")
     end
 end
 
