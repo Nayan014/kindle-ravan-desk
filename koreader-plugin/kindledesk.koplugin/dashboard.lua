@@ -146,10 +146,32 @@ local function formatDueBadge(t, today_str, tom_str)
 end
 
 -- Instant tap pill shared across modals and top bar
-local function makeChipButton(label, pad_h, pad_v, font_sz, bold, enabled, callback, inverted)
+local function makeChipButton(label, pad_h, pad_v, font_sz, bold, enabled, callback, inverted, icon_file)
     local is_enabled = (enabled ~= false)
     local bg = inverted and Blitbuffer.COLOR_BLACK or (is_enabled and Blitbuffer.COLOR_WHITE or Blitbuffer.COLOR_GRAY_E)
     local fg = inverted and Blitbuffer.COLOR_WHITE or (is_enabled and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_GRAY_3)
+    local text_w = TextWidget:new{
+        text = label,
+        face = Font:getFace("cfont", font_sz),
+        bold = (bold == true),
+        fgcolor = fg,
+        bgcolor = bg,
+    }
+    local inner = text_w
+    if type(icon_file) == "string" and icon_file ~= "" then
+        local ic_sz = math.max(14, font_sz + 1)
+        inner = HorizontalGroup:new{
+            align = "center",
+            ImageWidget:new{
+                file = ICON_DIR .. icon_file,
+                width = ic_sz,
+                height = ic_sz,
+                alpha = true,
+            },
+            HorizontalSpan:new{ width = 6 },
+            text_w,
+        }
+    end
     local chip = FrameContainer:new{
         bordersize = Size.border.thin,
         radius = Size.radius.button,
@@ -158,13 +180,7 @@ local function makeChipButton(label, pad_h, pad_v, font_sz, bold, enabled, callb
         padding_right = pad_h,
         padding_top = pad_v,
         padding_bottom = pad_v,
-        TextWidget:new{
-            text = label,
-            face = Font:getFace("cfont", font_sz),
-            bold = (bold == true),
-            fgcolor = fg,
-            bgcolor = bg,
-        },
+        inner,
     }
     return TouchBox:new{
         callback = is_enabled and callback or nil,
@@ -1452,7 +1468,7 @@ function QuickPanelModal:buildUI()
     local inner_w = w - pad * 2 - Size.border.thick * 2
     local is_online, wifi_on = readKindleWifiState()
 
-    local close_btn = makeChipButton("Close", 12, 4, 12, true, true, function()
+    local close_btn = makeChipButton("Close", 14, 6, 13, true, true, function()
         self:onClose()
     end, true)
 
@@ -1477,7 +1493,7 @@ function QuickPanelModal:buildUI()
 
     local wifi_on_btn = makeChipButton(
         self.wifi_busy and "Connecting..." or (is_online and "Wi-Fi Ready" or "Enable Wi-Fi"),
-        10, 5, 12, true,
+        12, 7, 13, true,
         not self.wifi_busy and not is_online,
         function()
             self.wifi_busy = true
@@ -1505,7 +1521,7 @@ function QuickPanelModal:buildUI()
 
     local flight_btn = makeChipButton(
         "Flight Mode",
-        10, 5, 12, false,
+        12, 7, 13, false,
         not self.wifi_busy and wifi_on,
         function()
             if Device:isKindle() then
@@ -1580,17 +1596,17 @@ function QuickPanelModal:buildUI()
         }
         local fl_btns = HorizontalGroup:new{
             align = "center",
-            makeChipButton("Off", 8, 5, 12, false, cur_fl > fl_min, function() setFl(fl_min) end),
-            HorizontalSpan:new{ width = 5 },
-            makeChipButton("-3", 8, 5, 12, false, cur_fl > fl_min, function() setFl(cur_fl - 3) end),
-            HorizontalSpan:new{ width = 5 },
-            makeChipButton("-1", 8, 5, 12, false, cur_fl > fl_min, function() setFl(cur_fl - 1) end),
-            HorizontalSpan:new{ width = 5 },
-            makeChipButton("+1", 8, 5, 12, false, cur_fl < fl_max, function() setFl(cur_fl + 1) end),
-            HorizontalSpan:new{ width = 5 },
-            makeChipButton("+3", 8, 5, 12, false, cur_fl < fl_max, function() setFl(cur_fl + 3) end),
-            HorizontalSpan:new{ width = 5 },
-            makeChipButton("Max", 8, 5, 12, false, cur_fl < fl_max, function() setFl(fl_max) end),
+            makeChipButton("Off", 10, 7, 13, false, cur_fl > fl_min, function() setFl(fl_min) end),
+            HorizontalSpan:new{ width = 6 },
+            makeChipButton("-3", 10, 7, 13, false, cur_fl > fl_min, function() setFl(cur_fl - 3) end),
+            HorizontalSpan:new{ width = 6 },
+            makeChipButton("-1", 10, 7, 13, false, cur_fl > fl_min, function() setFl(cur_fl - 1) end),
+            HorizontalSpan:new{ width = 6 },
+            makeChipButton("+1", 10, 7, 13, false, cur_fl < fl_max, function() setFl(cur_fl + 1) end),
+            HorizontalSpan:new{ width = 6 },
+            makeChipButton("+3", 10, 7, 13, false, cur_fl < fl_max, function() setFl(cur_fl + 3) end),
+            HorizontalSpan:new{ width = 6 },
+            makeChipButton("Max", 10, 7, 13, false, cur_fl < fl_max, function() setFl(fl_max) end),
         }
         local fl_gap = math.max(6, inner_w - fl_lbl:getSize().w - fl_btns:getSize().w)
         table.insert(items, vspace(10))
@@ -1780,6 +1796,32 @@ function DashboardWidget:openQuickPanel()
     })
 end
 
+function DashboardWidget:unscheduleHourlyNowMarker()
+    if self._hourly_line_cb then
+        UIManager:unschedule(self._hourly_line_cb)
+        self._hourly_line_cb = nil
+    end
+end
+
+function DashboardWidget:scheduleHourlyNowMarker()
+    self:unscheduleHourlyNowMarker()
+    if self.is_locked or self.is_closing then return end
+    local now_t = os.date("*t")
+    local secs = ((60 - (now_t.min or 0)) * 60) - (now_t.sec or 0)
+    if secs < 60 then secs = secs + 3600 end
+    self._hourly_line_cb = function()
+        self._hourly_line_cb = nil
+        if UIManager:isWidgetShown(self) and not self.is_locked and not self.is_closing then
+            if self.active_tab == "today" and self.selected_date == os.date("%Y-%m-%d") then
+                self:rebuildUI()
+                UIManager:setDirty(self, "ui", self._body_region)
+            end
+            self:scheduleHourlyNowMarker()
+        end
+    end
+    UIManager:scheduleIn(secs, self._hourly_line_cb)
+end
+
 function DashboardWidget:onShow()
     if G_reader_settings then
         self._prev_ss_type = G_reader_settings:readSetting("screensaver_type")
@@ -1788,6 +1830,7 @@ function DashboardWidget:onShow()
         G_reader_settings:saveSetting("screensaver_show_message", false)
     end
     UIManager:setDirty(self, "full")
+    self:scheduleHourlyNowMarker()
     if not self._did_open_refresh then
         self._did_open_refresh = true
         UIManager:scheduleIn(0.3, function()
@@ -1825,6 +1868,7 @@ function DashboardWidget:toggleRotation()
 end
 
 function DashboardWidget:onSuspend()
+    self:unscheduleHourlyNowMarker()
     self.is_locked = true
     self.width = Screen:getWidth()
     self.height = Screen:getHeight()
@@ -1840,6 +1884,7 @@ function DashboardWidget:onResume()
     self.height = Screen:getHeight()
     self:rebuildUI()
     UIManager:setDirty(self, "full")
+    self:scheduleHourlyNowMarker()
 
     local today_str = os.date("%Y-%m-%d")
     local synced_ms = (type(self.data) == "table" and tonumber(self.data.syncedAtMs)) or 0
@@ -1855,6 +1900,7 @@ function DashboardWidget:onResume()
 end
 
 function DashboardWidget:onCloseWidget()
+    self:unscheduleHourlyNowMarker()
     if G_reader_settings then
         G_reader_settings:saveSetting("screensaver_type", self._prev_ss_type)
         G_reader_settings:saveSetting("screensaver_show_message", self._prev_ss_msg)
@@ -2233,26 +2279,19 @@ end
 function DashboardWidget:getWeatherLine()
     local d = type(self.data) == "table" and self.data or {}
     local w = type(d.weather) == "table" and d.weather or nil
+    local sync_str = (type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "")
+        and ("Synced " .. d.syncedAtLabel)
+        or "Not synced"
+    local err_suffix = self.last_error and ("  |  " .. tostring(self.last_error)) or ""
+
     if w and type(w.tempC) == "number" then
         local city = type(w.city) == "string" and w.city ~= "" and w.city or "Weather"
         local cond = type(w.condition) == "string" and w.condition or ""
         local min_c = type(w.minC) == "number" and w.minC or w.tempC
         local max_c = type(w.maxC) == "number" and w.maxC or w.tempC
-        local line = string.format("%s %.0f°C %s (%.0f°/%.0f°)", city, w.tempC, cond, min_c, max_c)
-        if self.last_error then
-            line = line .. "  |  " .. tostring(self.last_error)
-        elseif type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "" then
-            line = line .. "  |  Synced " .. d.syncedAtLabel
-        end
-        return line
+        return string.format("%s %.0f°C %s (%.0f°/%.0f°)  |  %s%s", city, w.tempC, cond, min_c, max_c, sync_str, err_suffix)
     end
-    if self.last_error then
-        return "Sync error: " .. tostring(self.last_error)
-    end
-    if type(d.syncedAtLabel) == "string" and d.syncedAtLabel ~= "" then
-        return "Weather unavailable  |  Synced " .. d.syncedAtLabel
-    end
-    return "Tap Refresh to sync calendars & weather"
+    return "Weather unavailable  |  " .. sync_str .. err_suffix
 end
 
 function DashboardWidget:navigateDate(delta)
@@ -2342,21 +2381,26 @@ function DashboardWidget:buildTopBar(pad)
     end
 
     local bat = getBatteryText()
-    local panel_btn = makeChipButton("Panel", 8, 4, 13, false, true, function()
+    local panel_btn = makeChipButton("Panel", 11, 7, 14, false, true, function()
         self:openQuickPanel()
     end)
     panel_btn.revert_flash = true
-    local rot_btn = makeChipButton(self:isLandscape() and "Port" or "Land", 9, 4, 13, false, true, function()
+    local rot_btn = makeChipButton(self:isLandscape() and "Port" or "Land", 12, 7, 14, false, true, function()
         self:toggleRotation()
     end)
-    local refresh_btn = makeChipButton(self.is_syncing and "Syncing..." or "Refresh", 9, 4, 13, self.is_syncing, not self.is_syncing, function()
-        self:triggerManualRefresh()
-    end, self.is_syncing)
+    local refresh_btn = makeChipButton(
+        self.is_syncing and "Syncing..." or "Refresh",
+        12, 7, 14,
+        self.is_syncing, not self.is_syncing,
+        function() self:triggerManualRefresh() end,
+        self.is_syncing,
+        self.is_syncing and "refresh_inv.png" or "refresh.png"
+    )
     local close_btn = makeChipButton(
         self.is_closing and "Closing..." or "X",
-        self.is_closing and 10 or 18,
-        4,
-        13,
+        self.is_closing and 12 or 20,
+        7,
+        14,
         true,
         not self.is_closing,
         function() self:onClose() end,
@@ -2409,7 +2453,7 @@ function DashboardWidget:buildTopBar(pad)
         local chips_row = { align = "center" }
         for idx, fc in ipairs(filter_chips) do
             local active = (f[fc.key] == true)
-            table.insert(chips_row, makeChipButton(fc.label, 10, 3, 12, active, not self.is_loading_tasks, function()
+            table.insert(chips_row, makeChipButton(fc.label, 12, 6, 13, active, not self.is_loading_tasks, function()
                 self:toggleTaskFilter(fc.key)
             end, active))
             if idx < #filter_chips then
@@ -2445,7 +2489,7 @@ function DashboardWidget:buildTopBar(pad)
         local all_done = (h_due > 0 and h_done >= h_due)
         local f_today = makeChipButton(
             string.format("Today (%d)", h_due),
-            10, 3, 12, self.habit_filter == "today", true,
+            12, 6, 13, self.habit_filter == "today", true,
             (self.habit_filter ~= "today") and function()
                 self.habit_filter = "today"
                 self.habit_page = 1
@@ -2456,7 +2500,7 @@ function DashboardWidget:buildTopBar(pad)
         )
         local f_all = makeChipButton(
             string.format("All (%d)", h_total),
-            10, 3, 12, self.habit_filter == "all", true,
+            12, 6, 13, self.habit_filter == "all", true,
             (self.habit_filter ~= "all") and function()
                 self.habit_filter = "all"
                 self.habit_page = 1
@@ -2526,10 +2570,10 @@ function DashboardWidget:buildTopBar(pad)
             nav_label = os.date("%B %Y", ts)
         end
 
-        local prev_btn = makeChipButton("< Prev", 10, 3, 12, false, true, function()
+        local prev_btn = makeChipButton("< Prev", 12, 6, 13, false, true, function()
             self:navigateDate(-1)
         end)
-        local next_btn = makeChipButton("Next >", 10, 3, 12, false, true, function()
+        local next_btn = makeChipButton("Next >", 12, 6, 13, false, true, function()
             self:navigateDate(1)
         end)
         local mid_lbl = TouchBox:new{
@@ -2654,7 +2698,7 @@ local function layoutOverlaps(timed_list)
     return placed
 end
 
-function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr, timed_events, canvas_h)
+function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr, timed_events, canvas_h, now_min)
     local time_face = Font:getFace("smallinfofont", 11)
     local axis_probe = TextWidget:new{ text = "23:00", face = time_face, bold = true }
     local probe_sz = axis_probe:getSize()
@@ -2693,6 +2737,20 @@ function DashboardWidget:buildTimelineColumn(col_w, start_hr, end_hr, px_per_hr,
 
     local win_start_min = start_hr * 60
     local win_end_min = end_hr * 60
+    -- Hourly current-hour indicator line (Today + Unlocked only; never on screensaver)
+    if type(now_min) == "number" and now_min >= win_start_min and now_min < win_end_min then
+        local now_y = math.floor(((now_min - win_start_min) / 60) * px_per_hr) + tick_y_off
+        table.insert(canvas_items, LineWidget:new{
+            dimen = Geom:new{ w = 7, h = 7 },
+            background = Blitbuffer.COLOR_BLACK,
+            overlap_offset = { axis_w - 3, now_y - 3 },
+        })
+        table.insert(canvas_items, LineWidget:new{
+            dimen = Geom:new{ w = col_w - axis_w, h = Size.line.medium },
+            background = Blitbuffer.COLOR_BLACK,
+            overlap_offset = { axis_w, now_y - 1 },
+        })
+    end
     local min_visual_mins = math.max(15, math.ceil((24 / math.max(1, px_per_hr)) * 60))
     local clipped = {}
     for _, ev in ipairs(timed_events) do
@@ -2985,8 +3043,10 @@ function DashboardWidget:buildDayTimeline(pad, avail_h)
     local mid_gap = 12
     local col_w = math.floor((inner_w - mid_gap) / 2)
 
-    local left_col = self:buildTimelineColumn(col_w, 6, 15, px_per_hr, timed_events, canvas_h)
-    local right_col = self:buildTimelineColumn(col_w, 15, 23, px_per_hr, timed_events, canvas_h)
+    local show_now_line = (not self.is_locked) and (target_date == os.date("%Y-%m-%d"))
+    local now_min = show_now_line and (tonumber(os.date("%H")) * 60) or nil
+    local left_col = self:buildTimelineColumn(col_w, 6, 15, px_per_hr, timed_events, canvas_h, now_min)
+    local right_col = self:buildTimelineColumn(col_w, 15, 23, px_per_hr, timed_events, canvas_h, now_min)
 
     local cols_row = HorizontalGroup:new{
         align = "top",
